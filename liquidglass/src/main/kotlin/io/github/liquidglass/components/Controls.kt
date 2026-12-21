@@ -1,11 +1,25 @@
 package io.github.liquidglass.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +34,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -212,7 +225,10 @@ public data class LiquidGlassNavigationItem(
     val icon: @Composable (tint: Color) -> Unit,
 )
 
-/** A floating tab bar with a highlight that slides between destinations. */
+/**
+ * A floating tab bar with a glass lens that can be dragged between destinations.
+ * The lens swells while held, stretches with speed and snaps to the nearest tab on release.
+ */
 @Composable
 public fun LiquidGlassNavigationBar(
     state: LiquidGlassState,
@@ -224,46 +240,139 @@ public fun LiquidGlassNavigationBar(
     selectedColor: Color = Color(0xFF64D2FF),
 ) {
     require(items.isNotEmpty()) { "items must not be empty" }
-    val selected by animateFloatAsState(
-        targetValue = selectedIndex.coerceIn(0, items.lastIndex).toFloat(),
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 380f),
-        label = "tab",
-    )
-    LiquidGlass(
-        state = state,
-        modifier = modifier.fillMaxWidth().height(68.dp),
-        style = style,
-        cornerRadius = LiquidGlassDefaults.Capsule,
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().padding(5.dp)) {
-            val itemWidth = maxWidth / items.size
-            Box(
-                Modifier
-                    .offset(x = itemWidth * selected)
-                    .width(itemWidth)
-                    .fillMaxHeight()
-                    .background(Color.White.copy(alpha = 0.18f), CircleShape),
-            )
-            Row(Modifier.fillMaxWidth().fillMaxHeight().selectableGroup()) {
-                items.forEachIndexed { index, item ->
-                    val tint = if (index == selectedIndex) selectedColor else style.contentColor
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .selectable(
-                                selected = index == selectedIndex,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Tab,
-                                onClick = { onSelect(index) },
-                            ),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        item.icon(tint)
-                        BasicText(item.label, style = TextStyle(color = tint, fontSize = 11.sp))
+    val last = items.lastIndex
+    val selected = selectedIndex.coerceIn(0, last)
+    val currentSelected by rememberUpdatedState(selected)
+    val select by rememberUpdatedState(onSelect)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val position = remember { Animatable(selected.toFloat()) }
+    val press = remember { Animatable(0f) }
+    var held by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val slide = spring<Float>(dampingRatio = 0.72f, stiffness = 380f)
+
+    LaunchedEffect(selected, held, last) {
+        if (held) return@LaunchedEffect
+        // Stay swollen while travelling, then settle with a wobble. This makes a quick tap visible too.
+        if (abs(position.value - selected) > 0.01f) {
+            launch { press.animateTo(1f, spring(0.6f, 700f)) }
+            position.animateTo(selected.toFloat(), slide)
+        }
+        press.animateTo(0f, spring(0.4f, 300f))
+    }
+
+    Box(modifier.fillMaxWidth().height(68.dp)) {
+        LiquidGlass(
+            state = state,
+            modifier = Modifier.matchParentSize(),
+            style = style,
+            cornerRadius = LiquidGlassDefaults.Capsule,
+        )
+
+        // The lens is a sibling of the bar, so it can grow past the bar's edges.
+        // It is resized through layout (not graphicsLayer) to keep the backdrop aligned.
+        LiquidGlass(
+            state = state,
+            modifier = Modifier.matchParentSize().layout { measurable, constraints ->
+                val inset = 5.dp.toPx()
+                val itemWidth = (constraints.maxWidth - inset * 2) / items.size
+                val p = press.value.coerceIn(0f, 1f)
+                val stretch = (abs(position.velocity) / 8f).coerceAtMost(1f)
+                val width = itemWidth * (1f + 0.14f * p + 0.4f * stretch)
+                val height = constraints.maxHeight - inset * 2 + (24.dp.toPx() * p) - (8.dp.toPx() * stretch)
+                val placeable = measurable.measure(
+                    Constraints.fixed(width.roundToInt(), height.roundToInt()),
+                )
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    val center = inset + itemWidth * (position.value + 0.5f)
+                    placeable.placeRelative(
+                        (center - width / 2).roundToInt(),
+                        ((constraints.maxHeight - height) / 2).roundToInt(),
+                    )
+                }
+            },
+            style = LiquidGlassStyle.Clear.copy(
+                blurRadius = 0.dp,
+                refractionWidth = 18.dp,
+                refractionStrength = 48.dp,
+                dispersion = 0.18f,
+                tint = Color.White.copy(alpha = 0.14f),
+                rimIntensity = 0.9f,
+                shadowRadius = 8.dp,
+            ),
+            cornerRadius = LiquidGlassDefaults.Capsule,
+        )
+
+        Row(
+            Modifier
+                .matchParentSize()
+                .padding(5.dp)
+                .selectableGroup()
+                .pointerInput(items.size, rtl) {
+                    fun positionAt(x: Float): Float {
+                        val directed = if (rtl) size.width - x else x
+                        return (directed / (size.width.toFloat() / items.size) - 0.5f)
+                            .coerceIn(0f, last.toFloat())
                     }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        held = true
+                        var target = positionAt(down.position.x)
+                        var cancelled = true
+                        scope.launch { press.animateTo(1f, spring(0.6f, 500f)) }
+                        scope.launch { position.animateTo(target, slide) }
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes
+                                    .firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    cancelled = change.isConsumed
+                                    change.consume()
+                                    break
+                                }
+                                if (change.positionChanged()) {
+                                    target = positionAt(change.position.x)
+                                    change.consume()
+                                    scope.launch {
+                                        position.animateTo(target, spring(0.9f, 900f))
+                                    }
+                                }
+                            }
+                        } finally {
+                            val index = if (cancelled) currentSelected else target.roundToInt()
+                            // The effect above moves the lens and releases the swell.
+                            held = false
+                            if (!cancelled && index != currentSelected) select(index)
+                        }
+                    }
+                },
+        ) {
+            items.forEachIndexed { index, item ->
+                val tint = if (index == selected) selectedColor else style.contentColor
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics(mergeDescendants = true) {
+                            this.selected = index == selectedIndex
+                            role = Role.Tab
+                            onClick {
+                                select(index)
+                                true
+                            }
+                        }
+                        .graphicsLayer {
+                            // Magnify whatever sits under the lens.
+                            val near = (1f - abs(position.value - index)).coerceIn(0f, 1f)
+                            val scale = 1f + 0.22f * near * press.value.coerceIn(0f, 1f)
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    item.icon(tint)
+                    BasicText(item.label, style = TextStyle(color = tint, fontSize = 11.sp))
                 }
             }
         }

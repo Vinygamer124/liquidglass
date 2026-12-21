@@ -85,6 +85,23 @@ def haze_glass(gles, backdrop, rect, style, touch):
     return image
 
 
+def tab_motion(t):
+    """Mirrors the navigation bar: (position, swell, stretch) for a tap every 2 seconds."""
+    def state(u):
+        k = int(u // 2)
+        a, b, x = max(k - 1, 0) % 4, k % 4, u - 2 * k
+        w, z = math.sqrt(380), 0.72
+        wd = w * math.sqrt(1 - z * z)
+        return a + (b - a) * (1 - math.exp(-z * w * x) * (math.cos(wd * x) + z * w / wd * math.sin(wd * x))), a != b, x
+
+    pos, moving, x = state(t)
+    speed = abs(pos - state(max(t - 1 / 120, 0))[0]) * 120
+    swell = 0.0
+    if moving:
+        swell = min(x / 0.08, 1.0) if x < 0.3 else math.exp(-(x - 0.3) * 9) * math.cos((x - 0.3) * 14)
+    return pos, max(swell, 0.0), min(speed / 8, 1.0)
+
+
 def frame(gles, wall, t, modern):
     scroll = int(430 * (0.5 - 0.5 * math.cos(t / SECONDS * 2 * math.pi)))
     backdrop = np.ascontiguousarray(wall[scroll:scroll + H])
@@ -101,6 +118,13 @@ def frame(gles, wall, t, modern):
         ((lens_x, lens_y, 210, 210), dict(CLEAR, radius=1000, bezel=34, thickness=48), (0, 0, 0)),
         ((24, 750, 492, 102), dict(DARK, radius=1000), (0, 0, 0)),
     ]
+    pos, swell, stretch = tab_motion(t)
+    lw = int(119 * (1 + 0.14 * swell + 0.4 * stretch))
+    lh = int(87 + 36 * swell - 12 * stretch)
+    cx = 91.5 + 119 * pos
+    panes.append(((int(cx - lw / 2), int(801 - lh / 2), lw, lh),
+                  dict(CLEAR, radius=1000, blur=0, bezel=18, thickness=48, dispersion=0.18,
+                       tint=(1, 1, 1, 0.14), rim=0.9), (0, 0, 0)))
     for rect, style, touch in panes:
         half = min(rect[2], rect[3]) / 2
         shadow(canvas, rect, min(style["radius"] * D, half))
@@ -115,9 +139,9 @@ def frame(gles, wall, t, modern):
     draw.text((270, 288), "Tinted button" if knob_on else "Clear button", font=font(24), fill="white", anchor="mm")
     draw.text((lens_x + 105, lens_y + 105), "Lens", font=font(24), fill="white", anchor="mm")
     tab = int(t / 2) % 4
-    draw.rounded_rectangle([32 + tab * 119, 758, 151 + tab * 119, 844], 43, outline=(255, 255, 255), width=1)
     for i, name in enumerate(["Home", "Search", "Library", "Profile"]):
-        draw.text((91 + i * 119, 801), name, font=font(19), anchor="mm",
+        near = max(0.0, 1 - abs(pos - i))
+        draw.text((91 + i * 119, 801), name, font=font(round(19 * (1 + 0.22 * near * swell))), anchor="mm",
                   fill=(100, 210, 255) if i == tab else (255, 255, 255))
     return image
 

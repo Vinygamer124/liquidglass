@@ -52,7 +52,7 @@ Push the project with `git` so that the hidden `.github` folder is included.
 Requires JDK 21 and the Android SDK (compile SDK 37.1).
 
 ```bash
-bash gradlew :liquidglass:testReleaseUnitTest :liquidglass:assembleRelease :sample:assembleDebug
+bash gradlew :liquidglass:testDebugUnitTest :liquidglass:assembleRelease :sample:assembleDebug
 bash gradlew :liquidglass:connectedDebugAndroidTest   # needs a device or emulator
 python3 tools/shader_host.py                       # shader tests on a desktop GLES driver
 python3 tools/render_showcase.py                   # regenerate the showcase
