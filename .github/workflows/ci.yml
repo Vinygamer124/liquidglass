@@ -29,7 +29,7 @@ jobs:
       - name: Accept SDK licenses (the Gradle plugin downloads the compile SDK)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
       - name: Unit tests, lint and library/sample builds
-        run: bash gradlew :liquidglass:testDebugUnitTest :liquidglass:lintRelease :liquidglass:assembleRelease :sample:assembleDebug
+        run: bash gradlew :liquidglass:testDebugUnitTest :liquidglass:lintRelease :liquidglass:assembleRelease :sample:assembleRelease
       - name: Consume the published artifact from a separate project with R8
         run: |
           bash gradlew :liquidglass:publishToMavenLocal
@@ -39,7 +39,7 @@ jobs:
           name: liquidglass-build
           path: |
             liquidglass/build/outputs/aar/*.aar
-            sample/build/outputs/apk/debug/*.apk
+            sample/build/outputs/apk/release/*.apk
 
   device-tests:
     runs-on: ubuntu-24.04

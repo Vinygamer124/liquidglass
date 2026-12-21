@@ -33,6 +33,7 @@ import io.github.liquidglass.LiquidGlassState
 import io.github.liquidglass.LiquidGlassStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
@@ -138,6 +139,9 @@ internal fun OpenGlGlassLayer(
                 previous = bitmap
                 previousRegion = region
             }
+            // Each capture is a GPU readback per surface: cap it at about 30 per second.
+            // The conflated channel keeps the latest request, so the final frame is never lost.
+            delay(32)
         }
     }
 
